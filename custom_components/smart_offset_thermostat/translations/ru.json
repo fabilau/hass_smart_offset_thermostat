@@ -863,10 +863,6 @@
       },
       "boost_active": {
         "name": "Форсированный режим активен",
-        "state": {
-          "True": "Да",
-          "False": "Нет"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Физический термостат"
@@ -901,10 +897,6 @@
       },
       "control_paused": {
         "name": "Управление приостановлено",
-        "state": {
-          "True": "Да",
-          "False": "Нет"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Физический термостат"
