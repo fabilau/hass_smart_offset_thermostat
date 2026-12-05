@@ -105,3 +105,12 @@ If Smart Offset Thermostat makes your home more comfortable and you would like t
 ## 📄 License
 
 Smart Offset Thermostat is available under the [PolyForm Noncommercial License 1.0.0](LICENSE) for non-commercial use.
+
+## Development
+
+Run the automated tests with [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component):
+
+```bash
+pip install -r requirements_test.txt
+python -m pytest
+```

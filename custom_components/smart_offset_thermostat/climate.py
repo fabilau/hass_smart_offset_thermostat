@@ -31,6 +31,10 @@ from .const import (
     entry_registry_identity,
 )
 
+# Home Assistant 2026.12 renamed the climate temperature properties to
+# native_* and deprecated the old names for custom integrations.
+_NATIVE_CLIMATE_UNITS = hasattr(ClimateEntity, "native_target_temperature")
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -92,18 +96,33 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
         )
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         # Configuration and learned values have historically been Celsius.
         # ClimateEntity converts this native unit for the user's frontend.
         return UnitOfTemperature.CELSIUS
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.controller.current_room_temperature()
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.controller.get_target()
+
+    if not _NATIVE_CLIMATE_UNITS:
+        # Home Assistant before 2026.12 only reads the legacy names. Newer
+        # releases deprecate them (removed in 2027.11) and use native_* above.
+        @property
+        def temperature_unit(self) -> str:
+            return self.native_temperature_unit
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
 
     @property
     def target_temperature_step(self) -> float:

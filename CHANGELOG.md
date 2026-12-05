@@ -6,6 +6,9 @@
 - Changing the temperature of the virtual thermostat no longer overwrites the configured target of the active preset. The new temperature now applies temporarily to the active preset and is reset when a preset is selected again, including the same one. Adopted manual changes on the physical thermostat behave the same way.
 - The temporary target survives a Home Assistant restart. Editing the active preset in the options replaces the temporary target with the new preset value.
 - The virtual thermostat exposes the `preset_target` and `target_override` attributes.
+- Prepared for upcoming Home Assistant releases: the virtual thermostat uses the `native_*` temperature properties introduced in Home Assistant 2026.12 (the old names stop working in 2027.11) and keeps the old names for earlier versions.
+- The config flow and room recovery no longer use deprecated device registry APIs (`devices` as a mapping, `deleted_devices`, `async_get_device`; removed in 2027.8/2027.9). On Home Assistant 2026.12 and newer, a room whose config entry was lost is recovered from Home Assistant's entity deletion records, and Home Assistant restores the original device with its ID, area and name.
+- Added an automated test suite (`pytest-homeassistant-custom-component`), verified against Home Assistant 2025.12 and 2026.10.
 
 ## v2.0.7
 
