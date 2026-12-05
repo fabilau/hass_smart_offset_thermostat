@@ -192,6 +192,28 @@ class OffsetStorage:
     def set_preset(self, entry_id: str, preset: str) -> None:
         self._entry(entry_id)["preset"] = str(preset)
 
+    def get_target_override(self, entry_id: str) -> tuple[str, float] | None:
+        """Return the temporary room target as ``(preset, target)``."""
+        raw = self._entry(entry_id).get("target_override")
+        if not isinstance(raw, dict) or raw.get("preset") is None:
+            return None
+        try:
+            target = float(raw.get("target"))
+        except (TypeError, ValueError):
+            return None
+        if not isfinite(target):
+            return None
+        return str(raw["preset"]), target
+
+    def set_target_override(self, entry_id: str, preset: str, target: float) -> None:
+        self._entry(entry_id)["target_override"] = {
+            "preset": str(preset),
+            "target": float(target),
+        }
+
+    def clear_target_override(self, entry_id: str) -> bool:
+        return self._entry(entry_id).pop("target_override", None) is not None
+
     # Compatibility wrappers for the pre-v2 controller and legacy select.
     def get_mode(self, entry_id: str) -> str | None:
         return self.get_preset(entry_id)

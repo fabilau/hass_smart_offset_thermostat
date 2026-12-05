@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.0.8
+
+- Fixed the config flow failing with "500 Internal Server Error" when another integration left a malformed device identifier such as `("met",)` in the device registry (#20). Such foreign entries are now ignored safely.
+- Changing the temperature of the virtual thermostat no longer overwrites the configured target of the active preset. The new temperature now applies temporarily to the active preset and is reset when a preset is selected again, including the same one. Adopted manual changes on the physical thermostat behave the same way.
+- The temporary target survives a Home Assistant restart. Editing the active preset in the options replaces the temporary target with the new preset value.
+- The virtual thermostat exposes the `preset_target` and `target_override` attributes.
+
 ## v2.0.7
 
 - Prevented unnecessary reheating after ventilation or Boost when the room is already warm enough.

@@ -276,7 +276,8 @@ class SmartOffsetSensor(SensorEntity):
             "room_sensor": self.entry.data.get(CONF_ROOM_SENSOR),
             "preset": self.controller.get_preset(),
             "hvac_mode": self.controller.get_hvac_mode(),
-            "room_target": self.controller.get_preset_target(),
+            "room_target": self.controller.get_target(),
+            "preset_target": self.controller.get_preset_target(),
         }
 
     async def async_added_to_hass(self) -> None:

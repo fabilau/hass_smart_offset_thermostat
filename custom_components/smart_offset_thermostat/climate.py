@@ -103,7 +103,7 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
 
     @property
     def target_temperature(self) -> float | None:
-        return self.controller.get_preset_target()
+        return self.controller.get_target()
 
     @property
     def target_temperature_step(self) -> float:
@@ -177,6 +177,8 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
                 if self.controller.last_error is None
                 else round(self.controller.last_error, 3)
             ),
+            "preset_target": self.controller.get_preset_target(),
+            "target_override": self.controller.get_target_override(),
             "control_output": (
                 None
                 if self.controller.control_output is None
@@ -188,7 +190,8 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
         if ATTR_TEMPERATURE not in kwargs:
             return
         target = max(self.min_temp, min(self.max_temp, float(kwargs[ATTR_TEMPERATURE])))
-        await self.controller.set_preset_target(target)
+        # Temporary for the active preset; presets are edited in the options.
+        await self.controller.set_target_override(target)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         await self.controller.async_set_hvac_mode(hvac_mode)

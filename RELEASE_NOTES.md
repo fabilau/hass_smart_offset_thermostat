@@ -1,14 +1,9 @@
-# v2.0.7
+# v2.0.8
 
-This update prevents unnecessary reheating after ventilation and when a room returns to its temperature tolerance band.
+This update fixes setup failures caused by other integrations and makes manual temperature changes temporary.
 
-A room that is already warm enough stays at the minimum heating setpoint after a window closes or Boost ends. Heating resumes promptly once the room falls below the lower tolerance boundary, without a slow ramp from the setback temperature. Normal stable regulation within the tolerance band remains available.
+Adding a thermostat no longer fails with "500 Internal Server Error" when another integration, such as Met.no, left a malformed device identifier in the device registry (#20).
 
-Repeated preset, target and HVAC commands no longer discard regulation state. Editing an inactive preset also leaves the active room control unchanged.
+Changing the temperature of the virtual thermostat no longer overwrites the stored target of the active preset. The new temperature applies temporarily to the active preset until a preset is selected again; selecting a preset restores its configured temperature. Adopted manual changes on the physical thermostat behave the same way. Preset temperatures are changed permanently only in the integration options.
 
-During an automatic heating pause, a temperature entered on the physical thermostat becomes the room target directly. Normal manual adjustments continue to shift the room target by the same amount.
-
-Heating offsets no longer increase while fresh measurements already show the room warming. Learning still adapts to persistent underheating and stable operation.
-
-The old delayed overheating correction and its four settings have been replaced by the immediate heating pause. Previously saved settings remain compatible. Learned offsets are preserved; this update does not add another automatic reset.
-
+The temporary target survives a Home Assistant restart. The virtual thermostat shows the configured preset value as `preset_target` and the temporary value as `target_override`.

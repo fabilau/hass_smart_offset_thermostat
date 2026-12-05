@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from .const import DOMAIN
+
+LOGGER = logging.getLogger(__name__)
 
 
 class RegistryRecoveryError(ValueError):
@@ -112,11 +115,26 @@ def _device_owners(device: Any) -> set[str]:
 
 
 def _domain_identities(device: Any) -> set[str]:
-    return {
-        str(value)
-        for domain, value in getattr(device, "identifiers", set())
-        if domain == DOMAIN and value
-    }
+    """Return this integration's identities of a device registry entry.
+
+    Other integrations may leave malformed identifiers in the shared device
+    registry, e.g. ``("met",)`` (issue #20). Such foreign entries must never
+    abort the config flow, so anything that is not a ``(domain, value)`` pair
+    is ignored instead of being unpacked blindly.
+    """
+    identities: set[str] = set()
+    for identifier in getattr(device, "identifiers", None) or ():
+        if not isinstance(identifier, (tuple, list)) or len(identifier) != 2:
+            LOGGER.debug(
+                "Ignoring malformed device identifier %r of device %s",
+                identifier,
+                getattr(device, "id", None),
+            )
+            continue
+        domain, value = identifier
+        if domain == DOMAIN and value:
+            identities.add(str(value))
+    return identities
 
 
 def _registry_entities(registry: Any) -> list[Any]:
