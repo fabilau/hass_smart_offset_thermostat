@@ -31,6 +31,10 @@ from .const import (
     entry_registry_identity,
 )
 
+# Home Assistant 2026.12 renamed the climate temperature properties to
+# native_* and deprecated the old names for custom integrations.
+_NATIVE_CLIMATE_UNITS = hasattr(ClimateEntity, "native_target_temperature")
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -92,18 +96,33 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
         )
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         # Configuration and learned values have historically been Celsius.
         # ClimateEntity converts this native unit for the user's frontend.
         return UnitOfTemperature.CELSIUS
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.controller.current_room_temperature()
 
     @property
-    def target_temperature(self) -> float | None:
-        return self.controller.get_preset_target()
+    def native_target_temperature(self) -> float | None:
+        return self.controller.get_target()
+
+    if not _NATIVE_CLIMATE_UNITS:
+        # Home Assistant before 2026.12 only reads the legacy names. Newer
+        # releases deprecate them (removed in 2027.11) and use native_* above.
+        @property
+        def temperature_unit(self) -> str:
+            return self.native_temperature_unit
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
 
     @property
     def target_temperature_step(self) -> float:
@@ -177,6 +196,8 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
                 if self.controller.last_error is None
                 else round(self.controller.last_error, 3)
             ),
+            "preset_target": self.controller.get_preset_target(),
+            "target_override": self.controller.get_target_override(),
             "control_output": (
                 None
                 if self.controller.control_output is None
@@ -188,7 +209,8 @@ class SmartOffsetVirtualThermostat(ClimateEntity):
         if ATTR_TEMPERATURE not in kwargs:
             return
         target = max(self.min_temp, min(self.max_temp, float(kwargs[ATTR_TEMPERATURE])))
-        await self.controller.set_preset_target(target)
+        # Temporary for the active preset; presets are edited in the options.
+        await self.controller.set_target_override(target)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         await self.controller.async_set_hvac_mode(hvac_mode)

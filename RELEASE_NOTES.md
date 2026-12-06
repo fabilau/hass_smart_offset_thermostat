@@ -1,14 +1,15 @@
-# v2.0.7
+# v2.0.8
 
-This update prevents unnecessary reheating after ventilation and when a room returns to its temperature tolerance band.
+This update fixes a setup error caused by other integrations and makes manual temperature changes temporary instead of overwriting presets.
 
-A room that is already warm enough stays at the minimum heating setpoint after a window closes or Boost ends. Heating resumes promptly once the room falls below the lower tolerance boundary, without a slow ramp from the setback temperature. Normal stable regulation within the tolerance band remains available.
+Adding a thermostat no longer fails with "500 Internal Server Error" when another integration, such as Met.no, left a malformed device entry in Home Assistant (#20). Such foreign entries are now ignored.
 
-Repeated preset, target and HVAC commands no longer discard regulation state. Editing an inactive preset also leaves the active room control unchanged.
+Changing the temperature of the virtual thermostat no longer overwrites the stored temperature of the active preset. The new temperature applies temporarily until a preset is selected again; selecting a preset, including the same one, restores its configured temperature. Adopted changes on the physical thermostat behave the same way. Preset temperatures are changed permanently only in the integration options.
 
-During an automatic heating pause, a temperature entered on the physical thermostat becomes the room target directly. Normal manual adjustments continue to shift the room target by the same amount.
+The temporary temperature survives a Home Assistant restart. Editing the active preset in the options applies the new preset temperature immediately. The virtual thermostat shows the configured preset value as `preset_target` and the temporary value as `target_override`.
 
-Heating offsets no longer increase while fresh measurements already show the room warming. Learning still adapts to persistent underheating and stable operation.
+The integration is prepared for upcoming Home Assistant releases and no longer logs deprecation warnings on Home Assistant 2026.12. Restoring a room after its configuration entry was lost keeps working on Home Assistant 2026.12 and newer.
 
-The old delayed overheating correction and its four settings have been replaced by the immediate heating pause. Previously saved settings remain compatible. Learned offsets are preserved; this update does not add another automatic reset.
+The legacy `boost_active` and `control_paused` sensors now show `True`/`False` instead of translated labels, because their invalid translations were removed. Their states and existing automations are unchanged; the binary sensors for Boost and control pause keep their translated states.
 
+Learned offsets are preserved; this update does not add another automatic reset.

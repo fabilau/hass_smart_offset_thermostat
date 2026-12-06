@@ -85,7 +85,13 @@ from .const import (
     entry_registry_identity,
 )
 from .control import normalize_entity_ids
-from .recovery import OrphanedRegistryGroup, find_orphaned_registry_groups
+from .recovery import (
+    OrphanedRegistryGroup,
+    find_orphaned_registry_groups,
+    registry_deleted_devices,
+    registry_deleted_entities,
+    registry_devices,
+)
 from .temperature import (
     delta_from_celsius,
     delta_to_celsius,
@@ -259,12 +265,10 @@ def _orphaned_registry_groups(
     device_registry = dr.async_get(hass)
     return find_orphaned_registry_groups(
         entity_registry.entities.values(),
-        device_registry.devices.values(),
+        registry_devices(device_registry),
         (entry.entry_id for entry in entries),
-        deleted_entity_entries=getattr(
-            entity_registry, "deleted_entities", {}
-        ).values(),
-        deleted_device_entries=getattr(device_registry, "deleted_devices", {}).values(),
+        deleted_entity_entries=registry_deleted_entities(entity_registry),
+        deleted_device_entries=registry_deleted_devices(device_registry),
         claimed_registry_identities=(
             entry_registry_identity(entry) for entry in entries
         ),

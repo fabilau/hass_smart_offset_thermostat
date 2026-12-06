@@ -194,6 +194,7 @@ class SmartOffsetController:
 
         self._heating_satisfied = False
         self._preset_hvac_snapshot = self._preset_hvac_modes()
+        self._configured_target_snapshot = self._configured_target_key()
         self._control_options_snapshot = self._control_options()
 
     def opt(self, key: str) -> Any:
@@ -296,10 +297,72 @@ class SmartOffsetController:
         }
 
     def get_preset_target(self, preset: str | None = None) -> float:
+        """Return the configured (persistent) target of a preset."""
         return float(self._preset_settings(preset)["target"])
 
+    def get_target_override(self) -> float | None:
+        """Return the temporary target of the active preset, if any."""
+        override = self.storage.get_target_override(self.entry.entry_id)
+        if override is None or override[0] != self.get_preset():
+            return None
+        return override[1]
+
+    def get_target(self) -> float:
+        """Return the effective room target of the active preset."""
+        override = self.get_target_override()
+        return self.get_preset_target() if override is None else override
+
+    def _active_settings(self, preset: str | None = None) -> dict[str, Any]:
+        """Return preset settings with a temporary target override applied."""
+        settings = dict(self._preset_settings(preset))
+        if preset is None or preset == self.get_preset():
+            override = self.get_target_override()
+            if override is not None:
+                settings["target"] = override
+        return settings
+
+    def _configured_target_key(self) -> tuple[str, float]:
+        return self.get_preset(), self.get_preset_target()
+
+    def _set_target_override_unlocked(
+        self, target: float, preset: str | None = None
+    ) -> bool:
+        """Temporarily change the active room target without editing presets.
+
+        Manual changes (virtual thermostat, physical device sync) apply only
+        until another preset is selected; the preset configuration itself is
+        only changed through the options flow.
+        """
+        preset_id = preset or self.get_preset()
+        if preset_id != self.get_preset():
+            return False
+        target = float(target)
+        if abs(float(self._active_settings()["target"]) - target) < 1e-9:
+            return False
+        if abs(self.get_preset_target(preset_id) - target) < 1e-9:
+            self.storage.clear_target_override(self.entry.entry_id)
+        else:
+            self.storage.set_target_override(self.entry.entry_id, preset_id, target)
+        # Other option edits may still be waiting for their update callback.
+        self._control_options_snapshot[CONF_PRESETS] = (
+            target,
+            *self._control_options_snapshot[CONF_PRESETS][1:],
+        )
+        return True
+
+    async def set_target_override(self, target: float) -> None:
+        """Apply a temporary room target to the active preset."""
+        async with self._tick_lock:
+            changed = self._set_target_override_unlocked(target)
+            if changed:
+                await self.storage.async_save()
+                self._reset_dynamic_state(rebase=True)
+                self._block_learning_for_settle()
+        if changed:
+            await self.trigger_once(force=True, reason="virtual_target")
+
     def _control_options(self) -> dict[str, Any]:
-        settings = self._preset_settings()
+        settings = self._active_settings()
         return {
             **{
                 key: value
@@ -359,7 +422,7 @@ class SmartOffsetController:
                 )
             settings = self._preset_settings(preset)
             preset_hvac_mode = str(settings.get(CONF_HVAC_MODE, PRESET_HVAC_KEEP))
-            previous_settings = self._preset_settings()
+            previous_settings = self._active_settings()
             previous_mode = self.get_hvac_mode()
             effective_changed = (
                 settings["target"] != previous_settings["target"]
@@ -379,6 +442,7 @@ class SmartOffsetController:
                 and desired_mode == physical_mode == previous_mode
                 and self.storage.get_hvac_mode(self.entry.entry_id) == desired_mode
                 and desired_mode != "off"
+                and self.get_target_override() is None
             ):
                 return
             if preset_hvac_mode != PRESET_HVAC_KEEP:
@@ -391,11 +455,15 @@ class SmartOffsetController:
                     )
                 self.storage.set_hvac_mode(self.entry.entry_id, preset_hvac_mode)
             self.storage.set_preset(self.entry.entry_id, preset)
+            # Selecting a preset (again) always restores its configured target.
+            self.storage.clear_target_override(self.entry.entry_id)
             self.mode = preset
             await self.storage.async_save()
             if effective_changed:
+                self._clear_manual_candidate()
                 self._reset_dynamic_state(rebase=True)
                 self._block_learning_for_settle()
+            self._configured_target_snapshot = self._configured_target_key()
             self._control_options_snapshot = self._control_options()
         await self.trigger_once(force=effective_changed, reason="preset")
 
@@ -610,6 +678,13 @@ class SmartOffsetController:
     async def async_options_updated(self) -> None:
         """Apply option changes without a full config-entry reload."""
         async with self._tick_lock:
+            configured_target = self._configured_target_key()
+            if configured_target != self._configured_target_snapshot:
+                # A new preset selection or a newly configured preset target
+                # supersedes a temporary manual target.
+                if self.storage.clear_target_override(self.entry.entry_id):
+                    await self.storage.async_save()
+                self._configured_target_snapshot = configured_target
             control_options = self._control_options()
             control_changed = control_options != self._control_options_snapshot
             current_preset = self.get_preset()
@@ -1198,7 +1273,7 @@ class SmartOffsetController:
 
         preset = self.get_preset()
         self.mode = preset
-        settings = self._preset_settings(preset)
+        settings = self._active_settings(preset)
         target = float(settings["target"])
         target_delta = (
             0.0 if self._last_room_target is None else target - self._last_room_target
@@ -1411,7 +1486,7 @@ class SmartOffsetController:
                 )
                 self._clear_manual_candidate()
                 if abs(new_target - target) >= 1e-9:
-                    self._set_preset_target_unlocked(new_target, preset)
+                    self._set_target_override_unlocked(new_target, preset)
                     self.manual_change_count = self.storage.increment_counter(
                         self.entry.entry_id, "manual_change_count"
                     )

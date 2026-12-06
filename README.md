@@ -45,7 +45,7 @@ Start Boost from Home Assistant for a quick burst of heating or cooling. It ends
 
 ### 🎛️ Keep using the physical thermostat
 
-Prefer turning a real knob sometimes? Enable manual-change synchronisation and an adjustment on the physical thermostat can also update your desired room temperature—without the two controls fighting each other.
+Prefer turning a real knob sometimes? Enable manual-change synchronisation and an adjustment on the physical thermostat can also update your desired room temperature—without the two controls fighting each other. Temperature changes on the virtual or physical thermostat apply temporarily to the active preset; selecting a preset restores its configured temperature. Preset temperatures are changed permanently in the integration options.
 
 ### 📊 Understand your room at a glance
 
@@ -105,3 +105,12 @@ If Smart Offset Thermostat makes your home more comfortable and you would like t
 ## 📄 License
 
 Smart Offset Thermostat is available under the [PolyForm Noncommercial License 1.0.0](LICENSE) for non-commercial use.
+
+## Development
+
+Run the automated tests with [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component):
+
+```bash
+pip install -r requirements_test.txt
+python -m pytest
+```

@@ -863,10 +863,6 @@
       },
       "boost_active": {
         "name": "Boost actief",
-        "state": {
-          "True": "Ja",
-          "False": "Nee"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Fysieke thermostaat"
@@ -901,10 +897,6 @@
       },
       "control_paused": {
         "name": "Regeling gepauzeerd",
-        "state": {
-          "True": "Ja",
-          "False": "Nee"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Fysieke thermostaat"

@@ -4,12 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from .const import DOMAIN
+
+LOGGER = logging.getLogger(__name__)
+
+# Recovery marker used instead of a device id when Home Assistant does not
+# expose device tombstones publicly (2026.12+). The real device id is only
+# known after Home Assistant restored the orphaned device by its identity.
+IDENTITY_DEVICE_PREFIX = "identity:"
+_ANCHOR_SUFFIX = "_virtual_thermostat"
+_LOGGED_MALFORMED: set[tuple[Any, str]] = set()
+
+
+def identity_device_marker(registry_identity: str) -> str:
+    """Return the recovery device marker for an entity-only tombstone group."""
+    return f"{IDENTITY_DEVICE_PREFIX}{registry_identity}"
+
+
+def is_identity_device_marker(device_id: str | None) -> bool:
+    """Return True if a recovery device id is an identity marker."""
+    return isinstance(device_id, str) and device_id.startswith(IDENTITY_DEVICE_PREFIX)
 
 
 class RegistryRecoveryError(ValueError):
@@ -112,11 +132,30 @@ def _device_owners(device: Any) -> set[str]:
 
 
 def _domain_identities(device: Any) -> set[str]:
-    return {
-        str(value)
-        for domain, value in getattr(device, "identifiers", set())
-        if domain == DOMAIN and value
-    }
+    """Return this integration's identities of a device registry entry.
+
+    Other integrations may leave malformed identifiers in the shared device
+    registry, e.g. ``("met",)`` (issue #20). Such foreign entries must never
+    abort the config flow, so anything that is not a ``(domain, value)`` pair
+    is ignored instead of being unpacked blindly.
+    """
+    identities: set[str] = set()
+    for identifier in getattr(device, "identifiers", None) or ():
+        if not isinstance(identifier, (tuple, list)) or len(identifier) != 2:
+            key = (getattr(device, "id", None), repr(identifier))
+            if key in _LOGGED_MALFORMED:
+                continue
+            _LOGGED_MALFORMED.add(key)
+            LOGGER.debug(
+                "Ignoring malformed device identifier %r of device %s",
+                identifier,
+                getattr(device, "id", None),
+            )
+            continue
+        domain, value = identifier
+        if domain == DOMAIN and value:
+            identities.add(str(value))
+    return identities
 
 
 def _registry_entities(registry: Any) -> list[Any]:
@@ -124,19 +163,79 @@ def _registry_entities(registry: Any) -> list[Any]:
     return list(entities.values() if hasattr(entities, "values") else entities)
 
 
-def _registry_devices(registry: Any) -> list[Any]:
-    devices = getattr(registry, "devices", {})
-    return list(devices.values() if hasattr(devices, "values") else devices)
+def registry_devices(registry: Any) -> list[Any]:
+    """Return all active device entries of a device registry.
+
+    Home Assistant 2026.12 deprecates using ``device_registry.devices`` as a
+    mapping (``.values()`` etc., removed in 2027.9); iterating it yields the
+    device entries. Older releases expose a plain mapping keyed by device id,
+    where iteration yields the ids instead, so fall back to ``.values()`` only
+    for those.
+    """
+    devices = getattr(registry, "devices", None)
+    if devices is None:
+        return []
+    items = list(devices)
+    if items and isinstance(items[0], str) and hasattr(devices, "values"):
+        return list(devices.values())
+    return items
 
 
-def _registry_deleted_entities(registry: Any) -> list[Any]:
+def registry_deleted_entities(registry: Any) -> list[Any]:
+    """Return the entity registry's deletion records (public API)."""
     entities = getattr(registry, "deleted_entities", {})
     return list(entities.values() if hasattr(entities, "values") else entities)
 
 
-def _registry_deleted_devices(registry: Any) -> list[Any]:
-    devices = getattr(registry, "deleted_devices", {})
-    return list(devices.values() if hasattr(devices, "values") else devices)
+def registry_deleted_devices(registry: Any) -> list[Any] | None:
+    """Return device tombstones if Home Assistant exposes them publicly.
+
+    Older releases store ``deleted_devices`` as a plain instance attribute.
+    Home Assistant 2026.12 turned it into a deprecated property (an internal
+    detail, removed in 2027.9) without a public replacement. In that case
+    ``None`` is returned and recovery relies on the entity tombstones plus
+    Home Assistant's native restore of orphaned devices instead.
+    """
+    try:
+        instance_attributes = vars(registry)
+    except TypeError:
+        instance_attributes = {}
+    if "deleted_devices" in instance_attributes:
+        devices = instance_attributes["deleted_devices"]
+        return list(devices.values() if hasattr(devices, "values") else devices)
+    if any("deleted_devices" in vars(klass) for klass in type(registry).__mro__):
+        # Class-level (deprecated) property on modern Home Assistant.
+        return None
+    return []
+
+
+def _identity_device(device_registry: Any, registry_identity: str) -> Any | None:
+    """Return the single active device carrying this integration identity.
+
+    Home Assistant 2026.12 deprecates ``async_get_device`` (removed in
+    2027.8) because identifiers are only unique per config entry; use
+    ``async_get_devices`` there. Several devices with the same identity are
+    a conflict that recovery must never resolve by guessing.
+    """
+    identifiers = {(DOMAIN, registry_identity)}
+    get_devices = getattr(device_registry, "async_get_devices", None)
+    if get_devices is not None:
+        try:
+            devices = list(get_devices(identifiers=identifiers))
+        except TypeError:
+            devices = None
+        if devices is not None:
+            if len(devices) > 1:
+                raise RegistryRecoveryError(
+                    "device_conflict", "Registry identity is used by several devices"
+                )
+            return devices[0] if devices else None
+    return device_registry.async_get_device(identifiers=identifiers)
+
+
+# Backwards-compatible private aliases used inside this module.
+_registry_devices = registry_devices
+_registry_deleted_entities = registry_deleted_entities
 
 
 def _group_label(
@@ -315,13 +414,64 @@ def _candidate_tombstone_group(
     )
 
 
+def _candidate_entity_tombstone_group(
+    source_entry_id: str,
+    entities: list[Any],
+    claimed_identities: set[str],
+    area_names: Mapping[str, str],
+) -> OrphanedRegistryGroup | None:
+    """Validate a tombstone group from entity deletion records alone.
+
+    Used when device tombstones are not publicly readable. The identity is
+    derived from the single climate anchor; the device is restored natively
+    by Home Assistant when the platforms register the same identity again.
+    """
+    if not entities or any(
+        getattr(entity, "platform", None) != DOMAIN
+        or getattr(entity, "config_entry_id", None) != source_entry_id
+        or getattr(entity, "config_subentry_id", None) is not None
+        or getattr(entity, "orphaned_timestamp", None) is not None
+        for entity in entities
+    ):
+        return None
+    anchors = [
+        entity
+        for entity in entities
+        if getattr(entity, "domain", None) == "climate"
+        and isinstance(getattr(entity, "unique_id", None), str)
+        and entity.unique_id.endswith(_ANCHOR_SUFFIX)
+        and len(entity.unique_id) > len(_ANCHOR_SUFFIX)
+    ]
+    if len(anchors) != 1:
+        return None
+    registry_identity = anchors[0].unique_id[: -len(_ANCHOR_SUFFIX)]
+    if registry_identity in claimed_identities or any(
+        _entity_suffix(entity, registry_identity) is None for entity in entities
+    ):
+        return None
+    device_id = identity_device_marker(registry_identity)
+    label, area_id = _group_label(None, anchors[0], area_names)
+    return OrphanedRegistryGroup(
+        source_entry_id=source_entry_id,
+        registry_identity=registry_identity,
+        device_id=device_id,
+        fingerprint=_fingerprint(
+            source_entry_id, registry_identity, device_id, entities
+        ),
+        label=label,
+        entity_count=len(entities),
+        area_id=area_id,
+        tombstoned=True,
+    )
+
+
 def find_orphaned_registry_groups(
     entity_entries: Iterable[Any],
     device_entries: Iterable[Any],
     configured_entry_ids: Iterable[str],
     *,
     deleted_entity_entries: Iterable[Any] = (),
-    deleted_device_entries: Iterable[Any] = (),
+    deleted_device_entries: Iterable[Any] | None = (),
     claimed_registry_identities: Iterable[str] = (),
     area_names: Mapping[str, str] | None = None,
     prepared_device_id: str | None = None,
@@ -331,11 +481,14 @@ def find_orphaned_registry_groups(
     Both live registry rows and HA's reversible deletion records are checked.
     The latter are only eligible while they still name the missing owner and
     have no orphan timestamp, which distinguishes cleanup from user deletion.
+    ``deleted_device_entries=None`` means device tombstones are not available
+    (Home Assistant 2026.12+); entity tombstones are then validated alone.
     """
+    entity_only_tombstones = deleted_device_entries is None
     entities = list(entity_entries)
     deleted_entities = list(deleted_entity_entries)
     devices = list(device_entries)
-    deleted_devices = list(deleted_device_entries)
+    deleted_devices = list(deleted_device_entries or ())
     configured = {str(entry_id) for entry_id in configured_entry_ids}
     claimed = {str(identity) for identity in claimed_registry_identities}
     devices_by_id = {
@@ -377,6 +530,13 @@ def find_orphaned_registry_groups(
 
     tombstone_candidates: list[OrphanedRegistryGroup] = []
     for source_entry_id, group_entities in deleted_grouped.items():
+        if entity_only_tombstones:
+            candidate = _candidate_entity_tombstone_group(
+                source_entry_id, group_entities, claimed, dict(area_names or {})
+            )
+            if candidate is not None:
+                tombstone_candidates.append(candidate)
+            continue
         matching_devices = [
             device
             for device in deleted_devices
@@ -425,7 +585,8 @@ def find_orphaned_registry_groups(
     candidates = [
         candidate
         for candidate in candidates
-        if identity_device_counts[candidate.registry_identity] == 1
+        if identity_device_counts[candidate.registry_identity]
+        == (0 if is_identity_device_marker(candidate.device_id) else 1)
     ]
 
     # A shared identity or device makes both groups ambiguous. Do not offer a
@@ -519,11 +680,25 @@ def adopt_orphaned_registry_group(
             "entity_conflict", "Registry identity belongs to another config entry"
         )
 
-    device = device_registry.async_get(device_id)
+    # The fingerprint is always computed with the id stored in the recovery
+    # markers; an identity marker is replaced by the real device id once Home
+    # Assistant has restored the device (resumed recovery).
+    fingerprint_device_id = device_id
+    entity_only = is_identity_device_marker(device_id)
+    if entity_only:
+        if device_id != identity_device_marker(registry_identity):
+            raise RegistryRecoveryError(
+                "stale_group", "Recovery identity marker does not match"
+            )
+        restored = _identity_device(device_registry, registry_identity)
+        if restored is not None:
+            device_id = str(restored.id)
+
+    device = None if is_identity_device_marker(device_id) else (
+        device_registry.async_get(device_id)
+    )
     if device is None:
-        identity_device = device_registry.async_get_device(
-            identifiers={(DOMAIN, registry_identity)}
-        )
+        identity_device = _identity_device(device_registry, registry_identity)
         if identity_device is not None:
             raise RegistryRecoveryError(
                 "device_conflict", "Registry identity resolves to another device"
@@ -536,7 +711,9 @@ def adopt_orphaned_registry_group(
         other_claimed = {
             identity for identity, owner in claimed.items() if owner != new_entry_id
         }
-        deleted_devices = _registry_deleted_devices(device_registry)
+        deleted_devices = (
+            None if entity_only else registry_deleted_devices(device_registry)
+        )
         candidates = find_orphaned_registry_groups(
             _registry_entities(entity_registry),
             _registry_devices(device_registry),
@@ -571,6 +748,29 @@ def adopt_orphaned_registry_group(
             raise RegistryRecoveryError(
                 "entity_conflict",
                 "Config entry owns active entities outside the recovery tombstones",
+            )
+        if deleted_devices is None:
+            # Home Assistant restores an orphaned device of this domain with the
+            # same identity natively. Orphan the tombstone of the lost entry via
+            # the public API so it qualifies; entity tombstones stay untouched.
+            if any(
+                source_entry_id in _device_owners(other)
+                for other in registry_devices(device_registry)
+            ):
+                raise RegistryRecoveryError(
+                    "device_conflict", "Lost config entry still owns active devices"
+                )
+            try:
+                device_registry.async_clear_config_entry(
+                    source_entry_id, domain=DOMAIN
+                )
+            except TypeError:
+                device_registry.async_clear_config_entry(source_entry_id)
+            return RegistryRecoveryResult(
+                entity_count=candidate.entity_count,
+                device_count=1,
+                already_adopted=False,
+                tombstoned=True,
             )
         deleted_device = next(item for item in deleted_devices if item.id == device_id)
         if hasattr(deleted_device, "config_entry_id"):
@@ -609,9 +809,7 @@ def adopt_orphaned_registry_group(
         raise RegistryRecoveryError(
             "device_conflict", "Recovery device has an unexpected owner"
         )
-    identity_device = device_registry.async_get_device(
-        identifiers={(DOMAIN, registry_identity)}
-    )
+    identity_device = _identity_device(device_registry, registry_identity)
     if identity_device is None or identity_device.id != device_id:
         raise RegistryRecoveryError(
             "device_conflict", "Registry identity resolves to another device"
@@ -663,7 +861,7 @@ def adopt_orphaned_registry_group(
             "ambiguous_group", "Recovery climate anchor is missing or ambiguous"
         )
     if (
-        _fingerprint(source_entry_id, registry_identity, device_id, related)
+        _fingerprint(source_entry_id, registry_identity, fingerprint_device_id, related)
         != fingerprint
     ):
         raise RegistryRecoveryError(
@@ -758,6 +956,17 @@ def verify_recovered_registry_group(
     expected_entity_count: int,
 ) -> RegistryRecoveryResult:
     """Verify native resurrection/adoption before clearing recovery markers."""
+    if is_identity_device_marker(device_id):
+        if device_id != identity_device_marker(registry_identity):
+            raise RegistryRecoveryError(
+                "stale_group", "Recovery identity marker does not match"
+            )
+        restored = _identity_device(device_registry, registry_identity)
+        if restored is None:
+            raise RegistryRecoveryError(
+                "stale_group", "Recovered device was not restored"
+            )
+        device_id = str(restored.id)
     device = device_registry.async_get(device_id)
     if device is None:
         raise RegistryRecoveryError("stale_group", "Recovered device was not restored")
@@ -769,9 +978,7 @@ def verify_recovered_registry_group(
         raise RegistryRecoveryError(
             "device_conflict", "Recovered device has an unexpected owner"
         )
-    identity_device = device_registry.async_get_device(
-        identifiers={(DOMAIN, registry_identity)}
-    )
+    identity_device = _identity_device(device_registry, registry_identity)
     if identity_device is None or identity_device.id != device_id:
         raise RegistryRecoveryError(
             "device_conflict", "Recovered identity resolves to another device"
@@ -825,5 +1032,10 @@ __all__ = [
     "RegistryRecoveryResult",
     "adopt_orphaned_registry_group",
     "find_orphaned_registry_groups",
+    "identity_device_marker",
+    "is_identity_device_marker",
+    "registry_deleted_devices",
+    "registry_deleted_entities",
+    "registry_devices",
     "verify_recovered_registry_group",
 ]

@@ -863,10 +863,6 @@
       },
       "boost_active": {
         "name": "Modalità turbo attiva",
-        "state": {
-          "True": "Sì",
-          "False": "No"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Termostato fisico"
@@ -901,10 +897,6 @@
       },
       "control_paused": {
         "name": "Controllo in pausa",
-        "state": {
-          "True": "Sì",
-          "False": "No"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Termostato fisico"

@@ -863,10 +863,6 @@
       },
       "boost_active": {
         "name": "Boost aktiv",
-        "state": {
-          "True": "Ja",
-          "False": "Nein"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Physisches Thermostat"
@@ -901,10 +897,6 @@
       },
       "control_paused": {
         "name": "Regelung pausiert",
-        "state": {
-          "True": "Ja",
-          "False": "Nein"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Physisches Thermostat"

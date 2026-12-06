@@ -863,10 +863,6 @@
       },
       "boost_active": {
         "name": "Boost aktywny",
-        "state": {
-          "True": "Tak",
-          "False": "Nie"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Fizyczny termostat"
@@ -901,10 +897,6 @@
       },
       "control_paused": {
         "name": "Sterowanie wstrzymane",
-        "state": {
-          "True": "Tak",
-          "False": "Nie"
-        },
         "state_attributes": {
           "physical_thermostat": {
             "name": "Fizyczny termostat"
