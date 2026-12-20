@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.0.9
 
 - Changed the license to [AGPL-3.0-only](LICENSE). Earlier releases retain their original license.
 - Included the full license text in the integration folder for HACS and manual installations.
