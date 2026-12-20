@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Changed the license to [AGPL-3.0-only](LICENSE). Earlier releases retain their original license.
+- Included the full license text in the integration folder for HACS and manual installations.
+
 ## v2.0.8
 
 - Fixed the config flow failing with "500 Internal Server Error" when another integration left a malformed device identifier such as `("met",)` in the device registry (#20). Such foreign entries are now ignored safely.

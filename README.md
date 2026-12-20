@@ -104,7 +104,7 @@ If Smart Offset Thermostat makes your home more comfortable and you would like t
 
 ## 📄 License
 
-Smart Offset Thermostat is available under the [PolyForm Noncommercial License 1.0.0](LICENSE) for non-commercial use.
+Smart Offset Thermostat is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). Commercial use is permitted under the terms of this license.
 
 ## Development
 
