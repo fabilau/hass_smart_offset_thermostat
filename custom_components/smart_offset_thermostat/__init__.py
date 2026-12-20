@@ -1,3 +1,6 @@
+# Copyright (C) 2026 fabilau and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Smart Offset Thermostat integration."""
 
 from __future__ import annotations
